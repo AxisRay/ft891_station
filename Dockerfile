@@ -6,7 +6,7 @@ COPY frontend ./
 RUN npm run build
 
 FROM python:3.13-slim-trixie AS rnnoise-build
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential autoconf automake libtool pkg-config curl ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential autoconf automake libtool pkg-config curl wget ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN curl -fL --retry 3 https://codeload.github.com/xiph/rnnoise/tar.gz/refs/tags/v0.2 -o rnnoise.tar.gz && tar -xzf rnnoise.tar.gz --strip-components=1 && ./autogen.sh && cp src/rnnoise_data_little.c src/rnnoise_data.c
 # Backport upstream's ARM NEON include fix: v0.2 references a missing header.

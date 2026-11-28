@@ -11,7 +11,7 @@ fi
 
 OUT_DIR="${TLS_DIR:-.tls}"
 mkdir -p "$OUT_DIR"
-chmod 700 "$OUT_DIR"
+chmod 755 "$OUT_DIR"
 
 if [ ! -f "$OUT_DIR/ca.key" ] || [ ! -f "$OUT_DIR/ca.crt" ]; then
     openssl genrsa -out "$OUT_DIR/ca.key" 2048
