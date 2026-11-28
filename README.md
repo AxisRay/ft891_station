@@ -1,8 +1,60 @@
+<div align="center">
+
 # FT-891 SDR Station Console
 
-面向 **Yaesu FT-891** 的 Web 频谱瀑布图与远程收发控制台，采用**可插拔 SDR 接收后端**架构（原生内置 Airspy HF+、RTL-SDR、SoapySDR 与模拟 SDR 驱动），提供本机只读（`/local/`）与远程控制（`/radio/`）两套 Web 界面。
+**面向 Yaesu FT-891 的 Web 频谱瀑布图与远程收发控制台**
 
-> 本仓库仅包含 Web 应用（`/local/` 本机只读页与 `/radio/` 远程控制台及后端服务），不包含 Nginx 反向代理、本机浏览器 Kiosk 启动器或宿主机屏幕背光控制脚本。电台控制层专为 **Yaesu FT-891** 设计；SDR 接收层通过 `backend/sdr/` 插件接口解耦，可灵活搭配多种 SDR 接收机。
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--or--later-29574d?style=flat-square)](LICENSE)
+[![Transceiver: Yaesu FT-891](https://img.shields.io/badge/Transceiver-Yaesu%20FT--891-173b35?style=flat-square)](#核心特性)
+[![SDR: Pluggable](https://img.shields.io/badge/SDR-Airspy%20HF%2B%20%7C%20RTL--SDR%20%7C%20SoapySDR-1f3c58?style=flat-square)](#支持的-sdr-驱动)
+[![Stack: FastAPI + Vue 3](https://img.shields.io/badge/Stack-FastAPI%20%2B%20Vue%203%20%2B%20Docker-26384b?style=flat-square)](#架构概览)
+
+[界面预览](#界面预览) · [核心特性](#核心特性) · [快速开始](#快速开始) · [支持 SDR](#支持的-sdr-驱动) · [文档索引](#文档索引)
+
+</div>
+
+---
+
+采用**可插拔 SDR 接收后端**架构（内置 Airspy HF+、RTL-SDR、SoapySDR 与零硬件模拟驱动），提供本机只读（`/local/`）与远程控制（`/radio/`）两套响应式 Web 界面，覆盖桌面端与移动端浏览器。
+
+> 本仓库仅包含 Web 应用（`/local/` 本机只读页、`/radio/` 远程控制台及后端服务），不包含 Nginx 反向代理、本机浏览器 Kiosk 启动器或宿主机屏幕背光控制脚本。电台控制层专为 **Yaesu FT-891** 深度适配；SDR 接收层通过 `backend/sdr/` 插件接口解耦，可灵活搭配多种 SDR 接收机。
+
+## 界面预览
+
+### 桌面端 · FT8 实时解码与自动通联
+
+<p align="center">
+  <img src="docs/images/macos_ft8.png" alt="macOS 桌面端 FT8 实时解码与自动通联界面" width="100%" />
+  <br />
+  <sub>20m FT8（14.074 MHz）实时时隙解码、呼号归属地解析、3 kHz 子带瀑布图、自动通联序列与 SQLite / ADIF 日志</sub>
+</p>
+
+### 桌面端 · CW 实时解码与键控发射
+
+<p align="center">
+  <img src="docs/images/macos_cw.png" alt="macOS 桌面端 CW 实时解码与键控界面" width="100%" />
+  <br />
+  <sub>20m CW（14.0444 MHz）高分辨率频谱与瀑布图、fldigi 字符与点划实时解码、文本键控发射及快捷通联宏</sub>
+</p>
+
+### 移动端 · iPhone 远程语音发射（PTT）
+
+<table>
+  <tr>
+    <td width="300" align="center" valign="middle">
+      <img src="docs/images/iphone_tx.png" alt="iPhone 移动端远程语音发射界面" width="280" />
+    </td>
+    <td valign="middle">
+      <h4>为手机竖屏优化的远程收发体验</h4>
+      <ul>
+        <li><strong>实时电台遥测</strong>：顶部同步显示发射状态（<code>TX</code>）、3 秒峰值驻波（<code>SWR</code>）与实时功率（<code>PO</code>）。</li>
+        <li><strong>触控 PTT 抽屉</strong>：支持按住发射、60 秒发射超时计时器与快捷功率调节，单手即可操作。</li>
+        <li><strong>上行电平监控</strong>：实时反馈浏览器麦克风 RMS / 峰值 dBFS 与 USB 声卡输出衰减，防止过调制削波。</li>
+        <li><strong>全链路安全护栏</strong>：发射前二次回读频率、边带、功率、<code>SPLIT</code> 与后级音频输入（<code>REAR</code>），驻波超限自动切断保护。</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
 ## 核心特性
 
@@ -13,16 +65,14 @@
   - 内置 `airspyhf`（Airspy HF+ / Discovery）、`rtlsdr`（RTL-SDR v3 直接采样 / v4 HF）、`soapysdr`（通过 SoapySDR 支持 SDRplay、HackRF、Airspy R2/Mini、LimeSDR、PlutoSDR 等）与 `demo` 模拟驱动。
   - 前端配置页按驱动声明的 `settings_schema` 动态渲染采样率、增益、衰减、校准等参数，频段校验与显示跨度自动适配当前 SDR 能力。
 - **Yaesu FT-891 深度集成**：
-  - 独占串行 CAT 线程：解析 IF、TX、IS、SH、NA、AG、RM5/RM6、IPO/ATT、DNR 与 SSB BFO（EX1107），发射前二次复核频率、边带、功率与 SPLIT（ST0）。
-  - 远程电源控制（PS1/PS0）、远程静默开机（自动静音机身 AF GAIN 并按配置切换电台自身按键/LCD/TX 背光；**严格禁止修改 LCD 对比度 EX0201 / DA 整组写入**）。
-  - 发射安全护栏：默认关闭远程发射许可，支持驻波保护（SWR > 3.0 自动切断发射并持久化锁定）、60 秒超时保护、访客账号只读/限功率策略。
-- **音频与数字模式**：
-  - 实时解调（LSB / USB / CW / AM / FM），支持 48 kbps 单声道 Opus（WASM 解码）与 PCM，兼容普通 HTTP；支持 RNNoise、Wiener、WDSP EMNR、WDSP NNR（含 CW 专用模型）服务端降噪。
-  - **FT8**：基于 `ft8_lib` 的 15 秒时隙自动解码、提前解码窗口、呼号归属地解析、自动通联队列与 SQLite 通联日志；应用内置纯软件时钟校准（默认使用系统时间，偏差超阈值自动或手动 NTP 偏移补偿，无需修改宿主机时间）。
-  - **CW**：fldigi / 可选 Morseformer 神经网络解码、经 FT-891 Standard COM DTR 定时键控发射。
-  - **RTTY**：基于 OnAir 的 ITA2 实时解码与声卡 AFSK 发送。
-  - **SSTV**：服务端 Martin M2 / Robot 36 编解码、图片缩放裁剪与发射侧音。
-  - **电台音频频谱**：可选采集 FT-891 DATA OUT USB 声卡 0–6 kHz 实时音频频谱与听音通路。
+  - 独占串行 CAT 线程：解析 `IF`、`TX`、`IS`、`SH`、`NA`、`AG`、`RM5`/`RM6`、`IPO`/`ATT`、`DNR` 与 SSB BFO（`EX1107`），发射前二次复核频率、边带、功率与 `SPLIT`（`ST0`）。
+  - **本地 / 远程电台操作配置**：支持按方案自动切换并回读按键/屏幕/TX 背光亮度（**严格禁止修改 LCD 对比度 `EX0201` / `DA` 整组写入**）以及 **SSB (`EX1105`) / AM (`EX0605`) / FM (`EX0901`) 发射语音输入源（手咪 `MIC` / 后面板 `REAR`）**。
+  - **发射安全护栏**：默认关闭远程发射许可，支持驻波保护（SWR > 3.0 自动切断发射并持久化锁定）、60 秒超时保护、访客账号只读/限功率策略。
+- **音频、声卡管理与数字模式**：
+  - **实时解调与服务端降噪**：支持 LSB / USB / CW / AM / FM、48 kbps 单声道 Opus（WASM 解码）与 PCM；内置 RNNoise、Wiener、WDSP EMNR、WDSP NNR（含 CW 专用模型）。
+  - **收发声卡选择与安全试听**：配置页自动发现 ALSA 录音/播放声卡并支持热切换；支持 3 秒接收声卡浏览器试听（含 RMS / 峰值 dBFS）、1 kHz 发射声卡低电平测试音（不触发 CAT PTT）与 USB 声卡输出音量校准。
+  - **FT8**：基于 `ft8_lib` 的 15 秒时隙自动解码、提前解码窗口、呼号归属地解析、自动通联队列、SQLite 通联日志与 **GridTracker 兼容标准 ADIF 3.1.4（`.adi`）一键导出**；应用内置纯软件 NTP 时钟偏移校准，无需修改宿主机时间。
+  - **CW / RTTY / SSTV**：支持 fldigi / 可选 Morseformer CW 解码与 Standard COM DTR 键控发射、OnAir ITA2 RTTY 收发、Martin M2 / Robot 36 SSTV 编解码与图像裁剪。
 
 ## 架构概览
 
@@ -34,8 +84,8 @@ FastAPI Backend (backend/app.py)
   ├── Controller (backend/core.py)         状态机、控制租约、频率边界与安全护栏
   ├── Engine (backend/engine.py)           单设备所有权、FFT 频谱、解调与分发 Hub
   │     └── SDR Plugin (backend/sdr/)      AirspyHF | RtlSdr | SoapySdr | Demo
-  ├── CatWorker (backend/hardware.py)      Yaesu FT-891 CAT 串口与 CW DTR 键控
-  └── Audio / Digital                      RigAudioCapture, TxAudio, FT8, CW, SSTV, RTTY
+  ├── CatWorker (backend/hardware.py)      Yaesu FT-891 CAT 串口、操作配置与 CW DTR 键控
+  └── Audio / Digital                      RigAudioCapture, TxAudio, AudioDevices, FT8/ADIF, CW, SSTV, RTTY
 ```
 
 ## 快速开始
@@ -62,20 +112,20 @@ docker compose exec radio cat /data/auth-initial.txt
 
 ### 2. 连接真实 FT-891 与 SDR 部署
 
-1. 复制环境配置模板并填写你的实际设备参数：
+1. 复制环境配置模板并填写实际设备参数：
 
 ```sh
 cp .env.example .env
 ```
 
-2. 按你的 SDR 类型设置 `SDR_DRIVER`（如 `airspyhf`、`rtlsdr`、`soapysdr`），并填写 FT-891 Enhanced CAT 串口路径 `CAT_PORT` 及宿主机用户组 GID（`DIALOUT_GID`、`SDR_GID`、`AUDIO_GID`）。
-3. 启动硬件容器栈：
+2. 按 SDR 类型设置 `SDR_DRIVER`（如 `airspyhf`、`rtlsdr`、`soapysdr`），填写 FT-891 Enhanced CAT 串口路径 `CAT_PORT` 及宿主机用户组 GID（`DIALOUT_GID`、`SDR_GID`、`AUDIO_GID`）。
+3. 启动硬件容器栈（如需浏览器麦克风发射，附加 `-f compose.https.yaml` 启用局域网 HTTPS）：
 
 ```sh
 docker compose -f compose.yaml -f compose.hardware.yaml up --build -d
 ```
 
-完整的 udev 权限规则、USB 声卡及局域网 HTTPS（浏览器麦克风发射必需）说明见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+完整的 udev 权限规则、USB 声卡及局域网 HTTPS 证书生成说明见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 ## 支持的 SDR 驱动
 
@@ -100,8 +150,8 @@ docker compose -f compose.yaml -f compose.hardware.yaml up --build -d
 | `SAMPLE_RATE` | 驱动默认 | 首选采样率（S/s），设置页持久化配置优先 |
 | `CAT_PORT` / `CAT_BAUD` | 空 / `38400` | FT-891 Enhanced CAT 串口与波特率 |
 | `CW_KEY_PORT` | 空 | FT-891 Standard COM 端口；留空时从 `-if00-` 自动推导 `-if01-` |
-| `RIG_AUDIO_DEVICE` | 空 | FT-891 DATA OUT 所接 ALSA 输入设备 |
-| `RIG_TX_AUDIO_DEVICE` | 空 | 接电台音频输入的 ALSA 输出设备（留空禁用语音/数字音频上行） |
+| `RIG_AUDIO_DEVICE` | 空 | FT-891 DATA OUT 默认 ALSA 输入设备（可在设置页热切换） |
+| `RIG_TX_AUDIO_DEVICE` | 空 | 接电台音频输入的默认 ALSA 输出设备（可在设置页热切换） |
 | `BIND_ADDRESS` / `PORT` | `127.0.0.1` / `8787` | HTTP 监听地址与端口 |
 | `PROXY_BASE_PATH` | `/radio` | 远程 Web 入口路径前缀 |
 | `ENABLE_SOAPYSDR` | `0` | Docker 构建参数：安装 SoapySDR 及常见驱动模块 |
