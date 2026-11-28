@@ -1,0 +1,43 @@
+name: radio-panel
+services:
+  radio:
+    build:
+      context: .
+      args:
+        ENABLE_SOAPYSDR: "${ENABLE_SOAPYSDR:-0}"
+        ENABLE_MORSEFORMER: "${ENABLE_MORSEFORMER:-0}"
+    image: "${RADIO_IMAGE:-radio-panel:local}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8787}:8787"
+    environment:
+      DEMO: "${DEMO:-0}"
+      SDR_DRIVER: "${SDR_DRIVER:-airspyhf}"
+      SDR_DEVICE_ARGS: "${SDR_DEVICE_ARGS:-}"
+      SAMPLE_RATE: "${SAMPLE_RATE:-}"
+      CAT_PORT: "${CAT_PORT:-}"
+      CW_KEY_PORT: "${CW_KEY_PORT:-}"
+      CAT_BAUD: "${CAT_BAUD:-38400}"
+      RIG_AUDIO_DEVICE: "${RIG_AUDIO_DEVICE:-}"
+      RIG_TX_AUDIO_DEVICE: "${RIG_TX_AUDIO_DEVICE:-}"
+      DATA_DIR: /data
+      SETTINGS_FILE: /data/receiver.json
+      AUTH_CONFIG_FILE: /data/auth.json
+      PROXY_BASE_PATH: "${PROXY_BASE_PATH:-/radio}"
+      FORWARDED_ALLOW_IPS: "${TRUSTED_PROXY_IPS:-127.0.0.1}"
+      NTP_SERVER: "${NTP_SERVER:-pool.ntp.org}"
+      STATION_TIMEZONE: "${STATION_TIMEZONE:-UTC}"
+      NTP_AUTO_CALIBRATE: "${NTP_AUTO_CALIBRATE:-1}"
+      NTP_AUTO_THRESHOLD_MS: "${NTP_AUTO_THRESHOLD_MS:-250}"
+    volumes:
+      - receiver_settings:/data
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+volumes:
+  receiver_settings:

@@ -1,0 +1,17 @@
+# Host-device metadata is visible under /host-dev so serial symlinks survive USB
+# re-enumeration. Device cgroups and Unix groups still restrict actual I/O.
+services:
+  radio:
+    group_add:
+      - "${DIALOUT_GID:-20}"
+      - "${SDR_GID:-${AIRSPY_GID:-46}}"
+      - "${AUDIO_GID:-29}"
+    volumes:
+      - /dev:/host-dev:ro
+      - /dev/bus/usb:/dev/bus/usb:rw
+      - /dev/snd:/dev/snd:rw
+    device_cgroup_rules:
+      - 'c 189:* rw'
+      - 'c 188:* rw'
+      - 'c 166:* rw'
+      - 'c 116:* rw'

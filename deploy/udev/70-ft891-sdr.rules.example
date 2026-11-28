@@ -1,0 +1,20 @@
+# Example udev rules granting non-root access to common SDR USB receivers via the plugdev group.
+# Copy to /etc/udev/rules.d/70-ft891-sdr.rules, then run:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+# Ensure SDR_GID in .env matches: getent group plugdev
+
+# Airspy HF+ / Discovery
+SUBSYSTEM=="usb", ATTR{idVendor}=="03eb", ATTR{idProduct}=="800c", GROUP="plugdev", MODE="0660"
+
+# Airspy R2 / Mini
+SUBSYSTEM=="usb", ATTR{idVendor}=="1d50", ATTR{idProduct}=="60a1", GROUP="plugdev", MODE="0660"
+
+# RTL-SDR (RTL2832U / Blog v3 / v4)
+SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2832", GROUP="plugdev", MODE="0660"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0bda", ATTR{idProduct}=="2838", GROUP="plugdev", MODE="0660"
+
+# HackRF One
+SUBSYSTEM=="usb", ATTR{idVendor}=="1d50", ATTR{idProduct}=="6089", GROUP="plugdev", MODE="0660"
+
+# SDRplay RSP family
+SUBSYSTEM=="usb", ATTR{idVendor}=="1df7", GROUP="plugdev", MODE="0660"

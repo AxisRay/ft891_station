@@ -1,0 +1,15 @@
+.git
+.env
+.venv
+__pycache__
+*.pyc
+secrets
+.tls
+tests
+
+.git-store
+node_modules
+static/ui
+frontend/test-results
+frontend/playwright-report
+*.bundle

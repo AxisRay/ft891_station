@@ -1,0 +1,27 @@
+# Optional LAN HTTPS transport proxy (required by browsers for microphone capture).
+# Generate local certificates first with: sh deploy/generate-local-tls.sh <LAN_IP_OR_HOST>
+services:
+  radio:
+    environment:
+      LOCAL_CA_CERT_FILE: /tls/ca.crt
+    volumes:
+      - "${TLS_DIR:-./.tls}:/tls:ro"
+  https:
+    image: "${RADIO_IMAGE:-radio-panel:local}"
+    user: "0:0"
+    command: ["python", "/proxy/tls_proxy.py"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8788}:8788"]
+    volumes:
+      - ./deploy/tls_proxy.py:/proxy/tls_proxy.py:ro
+      - "${TLS_DIR:-./.tls}/server.crt:/tls/server.crt:ro"
+      - "${TLS_DIR:-./.tls}/server.key:/tls/server.key:ro"
+    healthcheck:
+      disable: true
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

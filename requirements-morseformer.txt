@@ -1,0 +1,5 @@
+# Optional neural CW decoder dependencies.
+# Install with CPU PyTorch wheels:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+#   pip install -r requirements-morseformer.txt
+morseformer==0.6.4

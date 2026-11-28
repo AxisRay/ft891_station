@@ -1,0 +1,117 @@
+.receiver:not(.remote) .rig-audio-panel { display: none !important; }
+.receiver:not(.remote) #remoteControls { display: none; }
+.rig-audio-panel { display: flex; flex-direction: column; height: clamp(112px, 18dvh, 156px); min-height: 0; margin-top: 8px; border: 1px solid var(--line); border-radius: 5px; background: #0b1420; overflow: hidden; }
+.rig-audio-heading { min-height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; font-size: 10px; color: var(--muted); }
+.rig-audio-heading strong { color: var(--text); font-weight: 500; }
+.rig-audio-heading strong span { color: var(--muted); font-size: 9px; margin-left: 8px; }
+#rigAudioCanvas { display: block; flex: 1 1 0; min-height: 0; width: 100%; height: 0; }
+.rig-audio-heading, .rig-audio-axis { flex: none; }
+.rig-audio-axis { display: flex; justify-content: space-between; padding: 3px 10px 5px; color: var(--muted); font: 9px ui-monospace, monospace; }
+.remote-sidebar .rig-audio-panel { width: 100%; flex: 0 0 auto; margin-top: 0; }
+.receiver.remote .spectrum-wrap, .receiver.remote .waterfall-wrap { height: auto; min-height: 0; }
+.receiver.remote .spectrum-wrap canvas, .receiver.remote .waterfall-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.remote .plot-overlay .overlay-action { min-width: 210px; min-height: 44px; margin-top: 4px; }
+@media(min-width: 601px) and (max-height: 720px) {
+  .receiver.remote .topline { height: 28px; min-height: 28px; }
+  .receiver.remote .readout { height: 74px; min-height: 74px; }
+  .receiver.remote #frequency { font-size: 44px; }
+  .receiver.remote .remote-controls { padding-bottom: 8px; }
+  .remote-sidebar .rig-audio-panel { height: 100px; }
+  .rig-audio-heading { min-height: 26px; padding-top: 4px; padding-bottom: 4px; }
+}
+@media(max-width: 600px) {
+  .rig-audio-heading { align-items: flex-start; }
+  .rig-audio-heading strong span { display: block; margin: 3px 0 0; }
+}
+
+/* Remote console inspired by the reference, using only live app controls. */
+.receiver.remote {
+  grid-template-columns: minmax(230px, 280px) minmax(360px, 1fr) minmax(230px, 280px);
+  grid-template-rows: 42px 102px minmax(0, 1fr) var(--statusbar-height);
+  grid-template-areas: "head head head" "read plot transmit" "controls plot transmit" "foot foot foot";
+}
+.remote .readout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 4px 8px;
+  padding: 10px 12px;
+}
+.remote .frequency-block { grid-column: 1 / -1; min-width: 0; }
+.remote #frequency { font-size: clamp(24px, 2.2vw, 34px); letter-spacing: -1.2px; }
+.remote .frequency-line { min-width: 0; gap: 4px; flex-wrap: nowrap; }
+.remote .unit { font-size: 10px; }
+.remote .mode-block { min-width: 0; flex-direction: row; justify-content: flex-start; gap: 7px; }
+.remote .mode { font-size: 15px; padding: 3px 9px; }
+.remote .rx-block { flex-direction: row; align-items: center; gap: 7px; }
+.remote .rx { font-size: 14px; }
+.remote .remote-controls { grid-row: 3; }
+.remote .welcome { height: auto; min-height: 100%; }
+.remote-sidebar { grid-row: 2 / 4; }
+@media(min-width:1101px){.remote .remote-sidebar{max-height:none;overflow-y:auto;grid-template-columns:minmax(0,1fr)}}
+.remote-sidebar,.remote .remote-controls { scrollbar-width: none; }
+.remote-sidebar::-webkit-scrollbar,.remote .remote-controls::-webkit-scrollbar { display: none; }
+.remote-sidebar .tx-panel { flex: 0 0 auto; }
+.remote .tx-panel { padding: 12px; }
+.remote .ptt-button { min-height: 58px; }
+.remote .rig-audio-panel { min-height: 112px; }
+.audio-processing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+.audio-processing-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.audio-processing-heading strong { font-size: 13px; }
+.audio-processing-heading span { color: var(--muted); font-size: 10px; }
+.audio-listen { width: 100%; }
+.audio-processing-panel > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--muted); font-size: 10px; }
+.audio-processing-panel .volume-label input,
+.audio-processing-panel .wiener-strength input { width: 100%; margin: 0; accent-color: var(--cyan); }
+.audio-processing-panel .noise-control { width: 100%; }
+.audio-processing-panel .noise-control #noiseReduction { font-size: 11px; }
+.audio-processing-panel .wiener-label-row { display: flex; justify-content: space-between; gap: 8px; }
+.audio-processing-panel label[hidden] { display: none; }
+#rigDnrControl { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#rigDnrControl[hidden] { display: none; }
+#rigDnrControl label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 10px; }
+#rigDnrToggle { width: 100%; font-size: 11px; }
+#rigDnrToggle.is-active { color: #07231f; background: var(--cyan); border-color: var(--cyan); }
+.receiver.remote .remote-controls .tune-controls > label:has(#tuneWidth) { flex: 0 0 auto; }
+.receiver.remote .readout,
+.receiver.remote .readout > *,
+.receiver.remote .rx-block,
+.receiver.remote .mode-block { min-width: 0; }
+.receiver.remote .rx-block,
+.receiver.remote .mode-block { flex-wrap: nowrap; }
+@media(max-width: 900px) {
+  .receiver.remote {
+    grid-template-columns: minmax(185px, 230px) minmax(0, 1fr);
+    grid-template-rows: 42px 86px minmax(220px, 1fr) auto var(--statusbar-height);
+    grid-template-areas: "head head" "read read" "controls plot" "transmit transmit" "foot foot";
+  }
+  .remote .remote-sidebar { grid-row: 4; }
+  .remote .remote-sidebar { display: flex; flex-direction: column; }
+  .remote .remote-controls { grid-row: 3; }
+}
+@media(max-width: 600px) {
+  .receiver.remote {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 42px 86px auto minmax(330px, 55vh) auto var(--statusbar-height);
+    grid-template-areas: "head" "read" "controls" "plot" "transmit" "foot";
+  }
+  .remote .remote-controls { grid-row: 3; }
+  .remote .remote-sidebar { grid-row: 5; }
+  .remote .readout { grid-template-columns: minmax(0, 1fr) auto; }
+  .remote #frequency { font-size: clamp(29px, 8vw, 36px); }
+}
+@media(min-width: 601px) and (max-height: 720px) {
+  .receiver.remote { grid-template-rows: 28px 84px minmax(0, 1fr) var(--statusbar-height); }
+  .remote .readout { padding: 7px 10px; }
+}

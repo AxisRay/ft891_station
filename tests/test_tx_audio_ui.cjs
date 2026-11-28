@@ -1,0 +1,24 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const script=fs.readFileSync('static/tx-audio.js','utf8')+'\nglobalThis.TxAudio=RemoteTxAudio;';
+(async()=>{
+  const insecure={isSecureContext:false,navigator:{}};vm.runInNewContext(script,insecure);
+  await assert.rejects(new insecure.TxAudio('fake',()=>{}).prepare(),/HTTPS/);
+  let grant,stopped=0;
+  const context={isSecureContext:true,navigator:{mediaDevices:{getUserMedia:()=>new Promise(resolve=>grant=resolve)}}};
+  vm.runInNewContext(script,context);
+  const audio=new context.TxAudio('fake',()=>{}),pending=audio.prepare();
+  audio.stop();grant({getTracks:()=>[{stop:()=>stopped++}]});
+  await assert.rejects(pending,/取消/);assert.equal(stopped,1);
+  let requests=0,released=0;
+  const track={readyState:'live',stop:()=>{released++;track.readyState='ended';}};
+  const stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
+  const retained={isSecureContext:true,navigator:{mediaDevices:{getUserMedia:async()=>{requests++;return stream;}}}};
+  vm.runInNewContext(script,retained);
+  const drawer=new retained.TxAudio('fake',()=>{});
+  await drawer.openMicrophone();drawer.stop({keepMicrophone:true});
+  await drawer.openMicrophone();assert.equal(requests,1);assert.equal(released,0);
+  assert.equal(drawer.socket,undefined,'opening drawer never opens an uplink');
+  drawer.stop();assert.equal(released,1);
+  console.log('PASS: insecure origin rejected; releasing during permission prompt stops microphone.');
+  console.log('PASS: drawer retains microphone between presses without uploading; closing stops capture.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

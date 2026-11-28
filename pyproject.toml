@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ft891-sdr-station"
+version = "0.1.0"
+description = "Web panadapter, remote receiver, and transceiver console for Yaesu FT-891 with pluggable SDR backends"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.34,<1",
+    "numpy>=2.2,<3",
+    "scipy>=1.15,<2",
+    "pyserial>=3.5,<4",
+]
+
+[project.optional-dependencies]
+morseformer = ["morseformer==0.6.4"]
+dev = ["ruff>=0.8"]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["third_party", "static", "frontend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E401", "E501", "E701", "E702"]
