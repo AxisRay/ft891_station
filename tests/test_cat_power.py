@@ -13,12 +13,18 @@ class CatPowerTests(unittest.TestCase):
         worker.stop_event.wait.return_value = False
         return worker
 
+    @staticmethod
+    def mock_connection():
+        connection = Mock()
+        connection.write.side_effect = len
+        return connection
+
     def test_power_commands_use_dummy_and_required_delay(self):
         for action, command in [('on', b'PS1;'), ('off', b'PS0;')]:
             with self.subTest(action=action):
                 worker = self.worker()
                 future = worker.request_power(action)
-                connection = Mock()
+                connection = self.mock_connection()
                 with patch('backend.hardware.time.monotonic', side_effect=[100, 101.2]):
                     worker.process_power(connection)
                 self.assertEqual(connection.write.call_args_list, [call(b'PS1;' if action == 'on' else b';'), call(command)])
@@ -37,7 +43,7 @@ class CatPowerTests(unittest.TestCase):
         worker = self.worker()
         worker.stop_event.wait.return_value = True
         future = worker.request_power('on')
-        connection = Mock()
+        connection = self.mock_connection()
         with self.assertRaises(ValueError):
             worker.process_power(connection)
         self.assertIsInstance(future.exception(), ValueError)
@@ -47,14 +53,14 @@ class CatPowerTests(unittest.TestCase):
         worker = self.worker()
         future = worker.request_power('off')
         future.cancel()
-        connection = Mock()
+        connection = self.mock_connection()
         worker.process_power(connection)
         connection.write.assert_not_called()
 
     def test_late_wakeup_does_not_send_second_command(self):
         worker = self.worker()
         future = worker.request_power('on')
-        connection = Mock()
+        connection = self.mock_connection()
         with patch('backend.hardware.time.monotonic', side_effect=[100, 102.1]):
             with self.assertRaises(ValueError):
                 worker.process_power(connection)

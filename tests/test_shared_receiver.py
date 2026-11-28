@@ -63,7 +63,7 @@ class SharedReceiverTests(unittest.TestCase):
     def test_remote_tune_switches_memory_to_vfo_and_confirms_radio(self):
         worker = self.worker()
         sh = encode_width('USB', 2400)
-        worker.query = Mock(side_effect=[information(memory=True), 'TX0', information(), 'EX11072', 'IS00+0000',
+        worker.query = Mock(side_effect=['EX07120', information(memory=True), 'TX0', information(), 'EX11072', 'IS00+0000',
                                          information(14200000, '2'), 'EX11072', f'SH01{sh[1]:02d}', f'NA0{int(sh[0])}'])
         connection = Mock()
         connection.write.side_effect = lambda payload: len(payload)
@@ -83,7 +83,7 @@ class SharedReceiverTests(unittest.TestCase):
     def test_tx_or_unconfirmed_state_blocks_writes(self):
         for tx in ('TX1', None):
             worker = self.worker()
-            worker.query = Mock(side_effect=[information(), tx])
+            worker.query = Mock(side_effect=['EX07120', information(), tx])
             connection = Mock()
             connection.write.side_effect = lambda payload: len(payload)
             future = worker.request_tune('remote', 14200000, 'USB', 2400)
@@ -104,7 +104,7 @@ class SharedReceiverTests(unittest.TestCase):
     def test_cat_mismatch_does_not_publish_requested_frequency_as_real(self):
         worker = self.worker()
         sh = encode_width('USB', 2400)
-        worker.query = Mock(side_effect=[information(), 'TX0', 'EX11072', 'IS00+0000', information(14199000, '2'), 'EX11072',
+        worker.query = Mock(side_effect=['EX07120', information(), 'TX0', 'EX11072', 'IS00+0000', information(14199000, '2'), 'EX11072',
                                          f'SH01{sh[1]:02d}', f'NA0{int(sh[0])}'])
         future = worker.request_tune('remote', 14200000, 'USB', 2400)
         connection = Mock()

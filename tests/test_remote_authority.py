@@ -10,6 +10,7 @@ class SimulatedCAT:
         self.frequency = 7100000
         self.mode = '1'
         self.ssb_bfo = 'EX11072'
+        self.pc_keying = 'EX07120'
         self.split = 'ST0'
         self.ignore_bfo = False
         self.narrow = False
@@ -25,6 +26,7 @@ class SimulatedCAT:
         if command.startswith('FA'): self.frequency = int(command[2:])
         elif command.startswith('MD0'): self.mode = command[3:]
         elif command.startswith('EX1107') and not self.ignore_bfo: self.ssb_bfo = command
+        elif command.startswith('EX0712'): self.pc_keying = command
         elif command.startswith('NA0'): self.narrow = command[-1]=='1'
         elif command.startswith('SH01'): self.index = int(command[-2:])
         elif command.startswith('PC'): self.power = int(command[2:])
@@ -39,7 +41,7 @@ class SimulatedCAT:
             answer = 'IF001'+f'{self.frequency:09d}'+'+0000'+'00'+self.mode+'0'+'0'+'00'+'0'
             assert decode_information(answer), answer
             return answer
-        return {'EX1107':self.ssb_bfo, 'ST':self.split, 'TX':'TX0', 'PC':f'PC{self.power:03d}', 'SH0':f'SH01{self.index:02d}',
+        return {'EX1107':self.ssb_bfo, 'EX0712':self.pc_keying, 'ST':self.split, 'TX':'TX0', 'PC':f'PC{self.power:03d}', 'SH0':f'SH01{self.index:02d}',
                 'NA0':f'NA0{int(self.narrow)}', 'IS0':self.shift}.get(command, command+'1')
 
 

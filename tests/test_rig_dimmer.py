@@ -21,6 +21,7 @@ class RigDimmerTests(unittest.TestCase):
         worker = self.worker(True)
         worker.query = Mock(side_effect=['DA07080508', 'DA11010101'])
         connection = Mock()
+        connection.write.side_effect = len
         worker.update_rig_dimmer(connection)
         self.assertEqual(connection.write.call_args_list,
                          [call(b'EX020201;'), call(b'EX020301;'), call(b'EX020401;')])
@@ -33,6 +34,7 @@ class RigDimmerTests(unittest.TestCase):
         worker.controller.save_rig_dimmer([8, 5, 8])
         worker.query = Mock(side_effect=['DA12010101', 'DA09080508'])
         connection = Mock()
+        connection.write.side_effect = len
         worker.update_rig_dimmer(connection)
         self.assertEqual(connection.write.call_args_list,
                          [call(b'EX020208;'), call(b'EX020305;'), call(b'EX020408;')])

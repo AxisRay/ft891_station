@@ -160,10 +160,13 @@ class RigProfilesTests(unittest.TestCase):
         self.assertIn('不一致', controller.rig_profiles.error)
 
     def test_api_validates_remote_mic_fields_and_exposes_actual_mic_select(self):
+        import os
+        from unittest.mock import patch
         from fastapi import HTTPException
         from backend.app import RigPreference, RigPreferenceApply, RigPreferenceSet, create_app
 
-        app = create_app()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DATA_DIR': folder}):
+            app = create_app()
         app.state.engine = Mock()
         app.state.controller.update_rig(
             online=True,

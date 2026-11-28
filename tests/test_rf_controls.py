@@ -1,5 +1,7 @@
 """Power control tests with fake serial and an app whose lifespan never starts."""
 import asyncio
+import os
+import tempfile
 from concurrent.futures import Future
 from types import SimpleNamespace
 import unittest
@@ -25,6 +27,7 @@ class RFPowerTests(unittest.TestCase):
         w = self.worker()
         future = w.request_rf_power(CLIENT, 30)
         serial = Mock()
+        serial.write.side_effect = len
         with patch.object(w, 'query', side_effect=['TX0', 'PC030']):
             w.process_rf_power(serial)
         serial.write.assert_called_once_with(b'PC030;')
@@ -49,7 +52,8 @@ class RFPowerTests(unittest.TestCase):
                 self.assertIsInstance(future.exception(), ValueError)
 
     def test_100w_requires_second_request_and_token_is_single_use(self):
-        app = create_app()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DATA_DIR': folder}):
+            app = create_app()
         c = app.state.controller
         c.demo = False
         c.update_rig(online=True, tx=False, mode='USB')

@@ -14,13 +14,19 @@ class ControlQueueTests(unittest.TestCase):
         c.acquire('owner')
         return CatWorker(c, '/never-open-device', 38400)
 
+    @staticmethod
+    def mock_serial():
+        serial = Mock()
+        serial.write.side_effect = len
+        return serial
+
     def test_cross_feature_and_local_control_keep_arrival_order(self):
         w = self.worker()
         power = w.request_rf_power('owner', 30)
         local = Future()
         w.enqueue('control', (lambda: serial.write(b'LOCAL'), local))
         frontend = w.request_frontend('owner', 'ipo', True)
-        serial = Mock()
+        serial = self.mock_serial()
         w.query = lambda connection, command: {'TX':'TX0', 'PC':'PC030', 'PA0':'PA00'}[command]
         w.process_commands(serial)
         self.assertEqual([call.args[0] for call in serial.write.call_args_list],
@@ -32,7 +38,7 @@ class ControlQueueTests(unittest.TestCase):
         w = self.worker()
         cancelled = w.request_rf_power('owner', 30)
         cancelled.cancel()
-        serial = Mock()
+        serial = self.mock_serial()
         w.process_commands(serial)
         serial.write.assert_not_called()
         failed = w.request_rf_power('owner', 40)
@@ -51,7 +57,7 @@ class ControlQueueTests(unittest.TestCase):
         w.controller.transmit_enabled = True
         power = w.request_rf_power('owner', 30)
         stopped = w.request_ptt('owner', False)
-        serial = Mock()
+        serial = self.mock_serial()
         w.query = lambda connection, command: 'TX0' if command == 'TX' else 'PC030'
         w.process_commands(serial)
         self.assertEqual([call.args[0] for call in serial.write.call_args_list], [b'TX0;', b'PC030;'])
@@ -60,9 +66,11 @@ class ControlQueueTests(unittest.TestCase):
 
     def test_ptt_stop_during_input_query_prevents_late_tx(self):
         w = self.worker()
+        w.synchronize_target = Mock()
+        w.confirm_target = Mock()
         w.controller.transmit_enabled = True
         active = w.request_ptt('owner', True)
-        serial = Mock()
+        serial = self.mock_serial()
         stop = []
         def reply(connection, command):
             if command == 'TX':
@@ -70,12 +78,9 @@ class ControlQueueTests(unittest.TestCase):
             stop.append(w.request_ptt('owner', False))
             return command + '1'
         w.query = reply
-        with self.assertRaises(ValueError):
-            w.process_commands(serial)
-        serial.write.assert_not_called()
-        self.assertIsInstance(active.exception(), ValueError)
         w.process_commands(serial)
-        serial.write.assert_called_once_with(b'TX0;')
+        self.assertIsInstance(active.exception(), ValueError)
+        self.assertEqual([call.args[0] for call in serial.write.call_args_list], [b'TX0;'])
         self.assertFalse(stop[0].result()['transmitting'])
 
     def test_offline_local_control_remains_available(self):

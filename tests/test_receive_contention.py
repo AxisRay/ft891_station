@@ -72,8 +72,8 @@ class ReceiveContentionTests(unittest.TestCase):
             return command + '1'
         w.query = query
         serial = Mock()
-        with self.assertRaises(ValueError):
-            w.process_ptt(serial)
+        serial.write.side_effect = len
+        self.assertFalse(w.process_ptt(serial))
         serial.write.assert_not_called()
         self.assertIsInstance(future.exception(), ValueError)
 

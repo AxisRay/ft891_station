@@ -80,7 +80,7 @@ class SessionResponseTests(unittest.TestCase):
     def setUp(self):
         self.folder = TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        with patch.dict(os.environ, {'DEMO': '1', 'SETTINGS_FILE': '',
+        with patch.dict(os.environ, {'DEMO': '1', 'DATA_DIR': self.folder.name, 'SETTINGS_FILE': '',
                                      'AUTH_CONFIG_FILE': str(Path(self.folder.name) / 'auth.json')}):
             from backend.app import create_app, LoginCredentials
             self.app = create_app()

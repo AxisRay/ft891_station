@@ -99,10 +99,13 @@ class TxAudioTests(unittest.IsolatedAsyncioTestCase):
             cat.request_ptt.assert_called_once_with(CLIENT, False)
 
     async def test_ptt_api_timeout_cancels_even_a_running_request(self):
+        import os
+        import tempfile
         from backend.app import create_app, PTT
         from fastapi import HTTPException
         from starlette.requests import Request
-        app = create_app()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DATA_DIR': folder}):
+            app = create_app()
         c = app.state.controller
         c.transmit_enabled = True
         c.station_mode = 'transceive'
@@ -124,10 +127,13 @@ class TxAudioTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
 
     async def test_ptt_api_rejects_missing_audio_link(self):
+        import os
+        import tempfile
         from backend.app import create_app, PTT
         from fastapi import HTTPException
         from starlette.requests import Request
-        app = create_app()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DATA_DIR': folder}):
+            app = create_app()
         app.state.controller.transmit_enabled = True
         app.state.controller.station_mode = 'transceive'
         app.state.controller.demo = False
