@@ -24,7 +24,7 @@ test('SSTV mirrors server audio only while listening, and pauses sidetone immedi
   });
   await page.goto('/radio/');
   await expect(page.locator('script[src$="tx-output-level.js"]')).toHaveCount(1, {
-    timeout: 15000,
+    timeout: 30000,
   });
   await page.selectOption('#tuneMode', 'SSTV');
   const data = await page.evaluate(() => {

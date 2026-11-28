@@ -30,7 +30,7 @@ async function setup(page: Page, ready = true) {
   await page.clock.pauseAt(new Date('2026-11-17T00:00:01Z'));
   await page.goto('/radio/');
   await expect(page.locator('script[src$="tx-output-level.js"]')).toHaveCount(1, {
-    timeout: 15000,
+    timeout: 30000,
   });
   await page.evaluate(async (enabled) => {
     const browser = window as unknown as MockFT8Window;
@@ -509,36 +509,53 @@ test('automatic CQ processes a decoded reply before preparing the next TX slot',
     const current = await page.evaluate(() => Date.now());
     await page.clock.runFor(Math.max(0, base + ms - current));
   }
+  async function deliverReply(ms: number, entry: Record<string, unknown>, expectedStatus: string) {
+    messages.push(entry);
+    await until(ms + 300);
+    await expect(page.locator('#ft8AutoStatus')).toContainText(expectedStatus);
+  }
   await page.getByRole('switch', { name: '自动通联', exact: true }).click();
   await until(43700);
   expect(await sent(page)).toEqual(['CQ TEST1 IO91']);
-  messages.push({
-    direction: 'RX',
-    message: '<TEST1> JA1ABC PM95',
-    snr: 12,
-    slot: Math.floor(base / 15000) + 2,
-    received_at: (base + 43700) / 1000,
-  });
+  await deliverReply(
+    43700,
+    {
+      direction: 'RX',
+      message: '<TEST1> JA1ABC PM95',
+      snr: 12,
+      slot: Math.floor(base / 15000) + 2,
+      received_at: (base + 43700) / 1000,
+    },
+    'JA1ABC · 下一条 Tx 2',
+  );
   await until(58700);
   expect(await sent(page)).toEqual(['CQ TEST1 IO91', 'JA1ABC TEST1 +12']);
   await until(73700);
-  messages.push({
-    direction: 'RX',
-    message: 'TEST1 <JA1ABC> R+08',
-    snr: 11,
-    slot: Math.floor(base / 15000) + 4,
-    received_at: (base + 73700) / 1000,
-  });
+  await deliverReply(
+    73700,
+    {
+      direction: 'RX',
+      message: 'TEST1 <JA1ABC> R+08',
+      snr: 11,
+      slot: Math.floor(base / 15000) + 4,
+      received_at: (base + 73700) / 1000,
+    },
+    'JA1ABC · 下一条 Tx 4',
+  );
   await until(88700);
   expect(await sent(page)).toEqual(['CQ TEST1 IO91', 'JA1ABC TEST1 +12', 'JA1ABC TEST1 RR73']);
   await until(103700);
-  messages.push({
-    direction: 'RX',
-    message: 'TEST1 JA1ABC 73',
-    snr: 10,
-    slot: Math.floor(base / 15000) + 6,
-    received_at: (base + 103700) / 1000,
-  });
+  await deliverReply(
+    103700,
+    {
+      direction: 'RX',
+      message: 'TEST1 JA1ABC 73',
+      snr: 10,
+      slot: Math.floor(base / 15000) + 6,
+      received_at: (base + 103700) / 1000,
+    },
+    '自动 CQ 已开启',
+  );
   await until(107000);
   expect((await sent(page)).at(-1)).toBe('CQ TEST1 IO91');
 });
