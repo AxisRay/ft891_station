@@ -54,21 +54,34 @@ test('FT8 settings preserve equipment and use prefixed API requests', async ({ p
   await expect(page.getByLabel('设备', { exact: true })).toHaveValue('Updated offline radio');
 });
 
-test('backlight payload only contains the three permitted brightness fields', async ({ page }) => {
+test('rig profile payload only contains permitted brightness and voice mic fields', async ({
+  page,
+}) => {
   const writes = await offline(page);
   await page.goto('/radio/settings');
   await expect(page.getByLabel('远程按键背光', { exact: true })).toHaveValue('1');
+  await expect(page.getByLabel('本地SSB 语音输入', { exact: true })).toHaveValue('mic');
+  await expect(page.getByLabel('远程SSB 语音输入', { exact: true })).toHaveValue('rear');
+  await expect(page.locator('#actualProfile_ssb_mic_select')).toHaveText('手咪 (MIC)');
+  await expect(page.locator('#actualProfile_fm_mic_select')).toHaveText('后面板 (REAR)');
   await page.getByLabel('远程按键背光', { exact: true }).fill('3');
+  await page.getByLabel('本地FM 语音输入', { exact: true }).selectOption('rear');
   await page.getByRole('button', { name: '保存两套配置' }).click();
   await expect(page.locator('#rigProfileStatus')).toContainText('已保存');
-  const body = writes.find((entry) => entry.path === '/api/rig/profiles')?.body;
+  const body = writes.find((entry) => entry.path === '/api/rig/profiles')?.body as
+    Record<string, Record<string, unknown>> | undefined;
   expect(body).toBeTruthy();
   for (const profile of Object.values(body!))
-    expect(Object.keys(profile as object).sort()).toEqual([
+    expect(Object.keys(profile).sort()).toEqual([
+      'am_mic_select',
+      'fm_mic_select',
       'key_backlight',
       'lcd_backlight',
+      'ssb_mic_select',
       'tx_backlight',
     ]);
+  expect(body!.local.fm_mic_select).toBe('rear');
+  expect(body!.remote.ssb_mic_select).toBe('rear');
   expect(writes.every((entry) => !/DA|EX0201|contrast/.test(JSON.stringify(entry)))).toBe(true);
 });
 
@@ -369,4 +382,43 @@ test('late resource responses cannot revert an acknowledged receiver save', asyn
       ),
   );
   await expect(page.locator('#calibration_ppb')).toHaveValue('375');
+});
+
+test('FT8 settings exports GridTracker-compatible ADIF log', async ({ page }) => {
+  await offline(page);
+  await page.goto('/radio/settings#ft8');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#ft8LogExport').click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('ft8-qso-log.adi');
+  await expect(page.locator('#ft8SettingsMessage')).toContainText('ADIF');
+});
+
+test('transceiver RX/TX sound card selection and audio preview work without PTT', async ({
+  page,
+}) => {
+  const writes = await offline(page);
+  await page.goto('/radio/settings#audio');
+  await expect(page.locator('#rigRxDevice')).toHaveValue('plughw:CARD=Device,DEV=0');
+  await expect(page.locator('#rigTxDevice')).toHaveValue('plughw:CARD=Device,DEV=0');
+  await page.locator('#rigRxDevice').selectOption('plughw:CARD=AltUSB,DEV=0');
+  await page.locator('#rigTxDevice').selectOption('plughw:CARD=AltUSB,DEV=0');
+  await page.locator('#rigAudioDevicesSave').click();
+  await expect(page.locator('#rigAudioDevicesMessage')).toContainText('已保存');
+  expect(writes.find((entry) => entry.path === '/api/audio/devices')?.body).toEqual({
+    rx_device: 'plughw:CARD=AltUSB,DEV=0',
+    tx_device: 'plughw:CARD=AltUSB,DEV=0',
+  });
+  await page.locator('#rigRxAudioTest').click();
+  await expect(page.locator('#rigRxPreviewPlayer')).toBeVisible();
+  await expect(page.locator('#rigRxPreviewLevel')).toContainText('-22.5 dBFS');
+  await page.locator('#rigTxAudioTest').click();
+  await expect(page.locator('#rigAudioDevicesMessage')).toContainText('测试音');
+  expect(writes.find((entry) => entry.path === '/api/audio/test/tx')?.body).toEqual({
+    device: 'plughw:CARD=AltUSB,DEV=0',
+    frequency: 1000,
+    duration: 1.5,
+  });
+  expect(writes.some((entry) => entry.path === '/api/rig/ptt')).toBe(false);
 });

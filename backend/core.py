@@ -30,6 +30,7 @@ class Rig:
     cw_config: dict | None = None
     af_gain: int | None = None
     dimmer: list[int] | None = None
+    mic_select: dict[str, str] | None = None
     frequency: int = 0
     clarifier: int = 0
     source: str = "VFO"

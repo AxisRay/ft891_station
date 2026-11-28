@@ -296,6 +296,130 @@ class FT8Service:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute('SELECT * FROM qso ORDER BY id DESC LIMIT 500')]
 
+    def all_records(self):
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute('SELECT * FROM qso ORDER BY utc ASC, id ASC')]
+
+    def export_adif(self):
+        with self.lock:
+            profile = self.profile.copy()
+        return format_adif(self.all_records(), station_callsign=profile.get('callsign', ''),
+                           default_operator=profile.get('operator', ''))
+
+
+ADIF_BANDS = (
+    (135_700, 137_800, '2190m'),
+    (472_000, 479_000, '630m'),
+    (1_800_000, 2_000_000, '160m'),
+    (3_500_000, 4_000_000, '80m'),
+    (5_060_000, 5_450_000, '60m'),
+    (7_000_000, 7_300_000, '40m'),
+    (10_100_000, 10_150_000, '30m'),
+    (14_000_000, 14_350_000, '20m'),
+    (18_068_000, 18_168_000, '17m'),
+    (21_000_000, 21_450_000, '15m'),
+    (24_890_000, 24_990_000, '12m'),
+    (28_000_000, 29_700_000, '10m'),
+    (50_000_000, 54_000_000, '6m'),
+    (70_000_000, 71_000_000, '4m'),
+    (144_000_000, 148_000_000, '2m'),
+    (420_000_000, 450_000_000, '70cm'),
+)
+
+
+def adif_band(frequency_hz):
+    if not isinstance(frequency_hz, (int, float)) or frequency_hz <= 0:
+        return ''
+    for low, high, name in ADIF_BANDS:
+        if low <= frequency_hz <= high:
+            return name
+    return ''
+
+
+def _adif_tag(name, value):
+    if value is None:
+        return ''
+    text = re.sub(r'[\r\n]+', ' ', str(value)).strip()
+    if not text:
+        return ''
+    return f'<{name}:{len(text)}>{text}'
+
+
+def _adif_snr(value, message=''):
+    if isinstance(value, (int, float)) and -60 <= value <= 50:
+        return f'{int(round(value)):+03d}'
+    if message:
+        for token in str(message).upper().split()[2:]:
+            match = re.fullmatch(r'R?([+-][0-9]{1,2})', token)
+            if match:
+                return f'{int(match[1]):+03d}'
+    return ''
+
+
+def _adif_utc(utc_text):
+    match = re.match(r'^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})', str(utc_text or '').strip())
+    if not match:
+        return '', ''
+    return f'{match[1]}{match[2]}{match[3]}', f'{match[4]}{match[5]}{match[6]}'
+
+
+def format_adif(records, station_callsign='', default_operator=''):
+    lines = [
+        'FT-891 Station FT8 QSO Log',
+        f"{_adif_tag('ADIF_VER', '3.1.4')} {_adif_tag('PROGRAMID', 'ft891_station')} <EOH>",
+        '',
+    ]
+    station = str(station_callsign or '').strip().upper()
+    fallback_operator = str(default_operator or '').strip()
+    for row in records:
+        call = str(row.get('callsign') or '').strip().upper()
+        if not call:
+            continue
+        qso_date, time_on = _adif_utc(row.get('utc'))
+        freq_hz = row.get('frequency') or 0
+        freq_mhz = f'{freq_hz / 1_000_000:.6f}'.rstrip('0').rstrip('.') if isinstance(freq_hz, (int, float)) and freq_hz > 0 else ''
+        band = adif_band(freq_hz)
+        rst_sent = _adif_snr(row.get('signal_snr'), row.get('sent', ''))
+        rst_rcvd = _adif_snr(row.get('peer_snr'), row.get('received', ''))
+        power = row.get('power_w')
+        power_str = ''
+        if isinstance(power, (int, float)) and power > 0:
+            power_str = str(int(power)) if float(power).is_integer() else f'{power:g}'
+        sent = str(row.get('sent') or '').strip()
+        received = str(row.get('received') or '').strip()
+        comment_parts = []
+        if sent:
+            comment_parts.append(f'TX: {sent}')
+        if received:
+            comment_parts.append(f'RX: {received}')
+        fields = [
+            _adif_tag('CALL', call),
+            _adif_tag('GRIDSQUARE', str(row.get('peer_grid') or '').strip().upper()),
+            _adif_tag('MODE', 'FT8'),
+            _adif_tag('RST_SENT', rst_sent),
+            _adif_tag('RST_RCVD', rst_rcvd),
+            _adif_tag('QSO_DATE', qso_date),
+            _adif_tag('TIME_ON', time_on),
+            _adif_tag('QSO_DATE_OFF', qso_date),
+            _adif_tag('TIME_OFF', time_on),
+            _adif_tag('BAND', band),
+            _adif_tag('FREQ', freq_mhz),
+            _adif_tag('STATION_CALLSIGN', station),
+            _adif_tag('MY_GRIDSQUARE', str(row.get('grid') or '').strip().upper()),
+            _adif_tag('TX_PWR', power_str),
+            _adif_tag('OPERATOR', row.get('operator') or fallback_operator),
+            _adif_tag('MY_ANTENNA', row.get('antenna')),
+            _adif_tag('MY_RIG', row.get('equipment')),
+            _adif_tag('MY_CITY', row.get('location')),
+            _adif_tag('COUNTRY', row.get('country')),
+            _adif_tag('COMMENT', ' | '.join(comment_parts)),
+        ]
+        parts = [field for field in fields if field]
+        parts.append('<EOR>')
+        lines.append(' '.join(parts))
+    return '\n'.join(lines) + '\n'
+
 
 def parse_decoder_messages(stdout):
     return [line.split('~', 1)[1].strip() for line in stdout.splitlines() if '~' in line and line.split('~', 1)[1].strip()]

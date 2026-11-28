@@ -4,7 +4,18 @@ import logging
 import threading
 from pathlib import Path
 
-FIELDS = ('key_backlight', 'lcd_backlight', 'tx_backlight')
+BACKLIGHT_FIELDS = ('key_backlight', 'lcd_backlight', 'tx_backlight')
+MIC_FIELDS = ('ssb_mic_select', 'am_mic_select', 'fm_mic_select')
+FIELDS = BACKLIGHT_FIELDS + MIC_FIELDS
+MIC_VALUES = ('mic', 'rear')
+
+
+def _valid_value(field, value):
+    if field in BACKLIGHT_FIELDS:
+        return type(value) is int and 1 <= value <= 15
+    if field in MIC_FIELDS:
+        return value in MIC_VALUES
+    return False
 
 
 class RigProfiles:
@@ -15,10 +26,19 @@ class RigProfiles:
         self.applied = None
         self.error = ''
         self.capture_local = False
-        self.values = {'remote': dict(key_backlight=1, lcd_backlight=1, tx_backlight=1),
-                       'local': dict.fromkeys(FIELDS)}
+        self.values = {
+            'remote': dict(
+                key_backlight=1,
+                lcd_backlight=1,
+                tx_backlight=1,
+                ssb_mic_select='rear',
+                am_mic_select='rear',
+                fm_mic_select='rear',
+            ),
+            'local': dict.fromkeys(FIELDS),
+        }
         if legacy:
-            self.values['local'].update(zip(FIELDS, legacy))
+            self.values['local'].update(zip(BACKLIGHT_FIELDS, legacy))
         if self.path and self.path.exists():
             try:
                 saved = json.loads(self.path.read_text())
@@ -27,8 +47,7 @@ class RigProfiles:
                         value = saved.get(name, {}).get(field)
                         if value is None and name == 'local':
                             continue
-                        low, high = 1, 15
-                        if type(value) is int and low <= value <= high:
+                        if _valid_value(field, value):
                             self.values[name][field] = value
             except (ValueError, TypeError, AttributeError, OSError):
                 logging.getLogger(__name__).warning('忽略无效的电台操作配置文件')
@@ -56,7 +75,7 @@ class RigProfiles:
             values = {name: row.copy() for name, row in self.values.items()}
             changed = False
             for field, value in current.items():
-                if values['local'][field] is None:
+                if field in FIELDS and values['local'][field] is None and _valid_value(field, value):
                     values['local'][field] = value
                     changed = True
             if changed:

@@ -8,7 +8,7 @@ import UiStatus from '../ui/UiStatus.vue';
 import LogTable from '../ui/LogTable.vue';
 import { useResource } from '../../composables/useResource';
 import { useAction } from '../../composables/useAction';
-import { request } from '../../lib/api';
+import { request, stationPath } from '../../lib/api';
 import type { Ft8Profile, Ft8Record } from '../../types/settings';
 const props = defineProps<{ active: boolean }>();
 const loaded = ref(false);
@@ -114,6 +114,30 @@ async function save() {
     Object.assign(form, data);
   }, '固定 FT8 通联资料已保存');
 }
+async function exportAdif() {
+  await action.run(async () => {
+    const response = await fetch(stationPath('/api/ft8/log.adi'), { cache: 'no-store' });
+    if (!response.ok) {
+      let detail = `导出失败 (${response.status})`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body.detail) detail = body.detail;
+      } catch {
+        // Non-JSON response
+      }
+      throw new Error(detail);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ft8-qso-log.adi';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, '已导出 ADIF（GridTracker 可直接导入）');
+}
 </script>
 <template>
   <SettingsCard
@@ -151,6 +175,9 @@ async function save() {
           保存 FT8 资料
         </UiButton>
         <UiButton id="ft8LogRefresh" @click="log.refresh">刷新通联记录</UiButton>
+        <UiButton id="ft8LogExport" :busy="action.busy.value" @click="exportAdif">
+          导出 ADIF (GridTracker)
+        </UiButton>
         <UiStatus
           id="ft8SettingsMessage"
           :error="action.failed.value || Boolean(resource.error.value || log.error.value)"

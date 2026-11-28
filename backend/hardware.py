@@ -23,6 +23,23 @@ from .cat_protocol import decode_information, decode_width, decode_mode, resolve
 from .sdr.airspyhf import AirspyHFDevice as Airspy, CALLBACK, Transfer
 
 log = logging.getLogger(__name__)
+BACKLIGHT_MENUS = {
+    'key_backlight': '0202',
+    'lcd_backlight': '0203',
+    'tx_backlight': '0204',
+}
+VOICE_MIC_MENUS = {
+    'ssb_mic_select': '1105',
+    'am_mic_select': '0605',
+    'fm_mic_select': '0901',
+}
+MODE_MIC_FIELD = {
+    'LSB': 'ssb_mic_select',
+    'USB': 'ssb_mic_select',
+    'AM': 'am_mic_select',
+    'FM': 'fm_mic_select',
+}
+MIC_COMMAND_FIELD = {f'EX{menu}': (field, menu) for field, menu in VOICE_MIC_MENUS.items()}
 
 
 class DTRKeyPort:
@@ -766,6 +783,9 @@ class CatWorker:
                         self.write_cat(connection, (command+'1;').encode('ascii'));connection.flush()
                         if self.query(connection, command) != command+'1':
                             raise ValueError('电台麦克风输入未确认 REAR，取消发射')
+                    field = MODE_MIC_FIELD.get(state['rig']['mode'])
+                    if field:
+                        self.record_mic_select(field, 'rear')
                 if target['mode'] == 'CW':
                     self.prepare_ptt_key(connection)
                 self.confirm_target(connection, target)
@@ -1169,6 +1189,30 @@ class CatWorker:
             return answer[:-1]
         return None
 
+    @staticmethod
+    def decode_mic_select(menu, answer):
+        prefix = f'EX{menu}'
+        if answer == prefix + '0':
+            return 'mic'
+        if answer == prefix + '1':
+            return 'rear'
+        return None
+
+    def read_mic_selects(self, connection):
+        values = {}
+        for field, menu in VOICE_MIC_MENUS.items():
+            decoded = self.decode_mic_select(menu, self.query(connection, f'EX{menu}'))
+            if decoded is None:
+                return None
+            values[field] = decoded
+        return values
+
+    def record_mic_select(self, field, value):
+        with self.controller.lock:
+            updated = dict(self.controller.rig.mic_select or {})
+            updated[field] = value
+            self.controller.update_rig(mic_select=updated)
+
     def apply_rig_profile(self, connection):
         profiles = self.controller.rig_profiles
         name = 'remote' if self.controller.local_display_suppressed else 'local'
@@ -1187,7 +1231,10 @@ class CatWorker:
             dimmer = self.decode_dimmer(self.query(connection, 'DA'))
             if not dimmer:
                 raise ValueError('背光回读不可用')
-            current = dict(zip(('key_backlight', 'lcd_backlight', 'tx_backlight'), dimmer[1:]))
+            mic_select = self.read_mic_selects(connection)
+            if not mic_select:
+                raise ValueError('发射语音输入回读不可用')
+            current = dict(zip(('key_backlight', 'lcd_backlight', 'tx_backlight'), dimmer[1:]), **mic_select)
             with profiles.lock:
                 if revision != profiles.revision or name != ('remote' if self.controller.local_display_suppressed else 'local'):
                     return
@@ -1204,18 +1251,24 @@ class CatWorker:
                             return
                         if value is None or current[field] == value:
                             continue
-                        command = f"EX{dict(key_backlight='0202', lcd_backlight='0203', tx_backlight='0204')[field]}{value:02d}"
+                        if field in BACKLIGHT_MENUS:
+                            command = f"EX{BACKLIGHT_MENUS[field]}{value:02d}"
+                        elif field in VOICE_MIC_MENUS:
+                            command = f"EX{VOICE_MIC_MENUS[field]}{'1' if value == 'rear' else '0'}"
+                        else:
+                            continue
                         self.write_cat(connection, (command+';').encode('ascii')); connection.flush()
                         self.stop_event.wait(.04)
                     actual_dimmer = self.decode_dimmer(self.query(connection, 'DA'))
-                    if not actual_dimmer:
+                    actual_mic = self.read_mic_selects(connection)
+                    if not actual_dimmer or not actual_mic:
                         raise ValueError('应用后回读不可用')
-                    actual = dict(zip(('key_backlight', 'lcd_backlight', 'tx_backlight'), actual_dimmer[1:]))
+                    actual = dict(zip(('key_backlight', 'lcd_backlight', 'tx_backlight'), actual_dimmer[1:]), **actual_mic)
                     if any(value is not None and actual[field] != value for field, value in desired.items()):
                         raise ValueError('电台回读与配置方案不一致')
                     profiles.applied = (name, revision)
                     profiles.error = '本地配置尚有未记录项，请在配置页填写；未记录项保持当前值' if name == 'local' and any(value is None for value in desired.values()) else ''
-                    self.controller.update_rig(dimmer=actual_dimmer)
+                    self.controller.update_rig(dimmer=actual_dimmer, mic_select=actual_mic)
                 finally:
                     self.cat_phase = previous_phase
         except (ValueError, OSError) as error:
@@ -1267,7 +1320,7 @@ class CatWorker:
                     meter_index = 0
                     meters = {}
                     meter_tx = None
-                    slow_commands = ("AG0", "DA", "PC", "NR0", "PA0", "RA0")
+                    slow_commands = ("AG0", "DA", "PC", "NR0", "PA0", "RA0", "EX1105", "EX0605", "EX0901")
                     slow_index = 0
                     next_slow = 0.0
                     next_filter = 0.0
@@ -1357,6 +1410,11 @@ class CatWorker:
                                 value = int(answer[2:])
                                 if 5 <= value <= 100:
                                     self.controller.update_rig(power_setting=value)
+                            elif command in MIC_COMMAND_FIELD:
+                                field, menu = MIC_COMMAND_FIELD[command]
+                                decoded = self.decode_mic_select(menu, answer)
+                                if decoded is not None:
+                                    self.record_mic_select(field, decoded)
                         mode_report = (code, name, bfo, info['frequency']//1000000)
                         if code in ('1', '2') and mode_report != last_mode_report:
                             log.info('CAT SSB frequency=%s IF mode=%s BFO=%s resolved=%s',

@@ -18,7 +18,7 @@ const groups = [
   ['compare', '电台操作配置'],
   ['station', '收发与许可'],
   ['receiver', '接收参数'],
-  ['audio', '发射音频'],
+  ['audio', '收发声卡'],
   ['ft8', 'FT8 通联'],
   ['time', '时间与同步'],
   ['account', '账号与安全'],
@@ -45,7 +45,7 @@ onMounted(() => window.addEventListener('hashchange', hashChanged));
 onUnmounted(() => window.removeEventListener('hashchange', hashChanged));
 </script>
 <template>
-  <main class="settings-page" :class="{ 'settings-page--wide': active === 'ft8' }">
+  <main class="settings-page">
     <header>
       <div>
         <h1>电台配置</h1>
@@ -103,11 +103,11 @@ onUnmounted(() => window.removeEventListener('hashchange', hashChanged));
           v-show="active === 'audio'"
           id="settings-audio"
           class="settings-group"
-          aria-label="发射音频"
+          aria-label="收发声卡"
         >
           <OutputPanel
-            v-show="receiver.data.value?.station_mode === 'transceive'"
-            :active="active === 'audio' && receiver.data.value?.station_mode === 'transceive'"
+            :active="active === 'audio'"
+            :station-mode="receiver.data.value?.station_mode"
           />
         </div>
         <div

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -29,6 +29,7 @@ from .wiener import Wiener
 from .wdsp import EMNR, NNR, NNRCW
 from .sdr import get_driver_class, list_drivers, normalize_driver_name
 from .streaming import OpusEncoder, pack_spectrum
+from .audio_devices import capture_audio_sample, list_audio_devices, play_test_tone, validate_alsa_device
 from .rig_audio import RigAudioCapture
 from .tx_audio import TxAudio
 from .auth import AuthStore, AuthMiddleware, SESSION_COOKIES, SESSION_SECONDS, session_cookie_name
@@ -96,6 +97,9 @@ class RigPreference(BaseModel):
     key_backlight: int | None = Field(default=None, ge=1, le=15, strict=True)
     lcd_backlight: int | None = Field(default=None, ge=1, le=15, strict=True)
     tx_backlight: int | None = Field(default=None, ge=1, le=15, strict=True)
+    ssb_mic_select: Literal['mic', 'rear'] | None = None
+    am_mic_select: Literal['mic', 'rear'] | None = None
+    fm_mic_select: Literal['mic', 'rear'] | None = None
 
 
 class RigPreferenceSet(BaseModel):
@@ -123,6 +127,22 @@ class StationSetting(BaseModel):
 
 class OutputVolume(BaseModel):
     percent: int = Field(ge=0, le=100, strict=True)
+
+
+class AudioDeviceSelection(BaseModel):
+    rx_device: str = Field(default='', max_length=128)
+    tx_device: str = Field(default='', max_length=128)
+
+
+class AudioRxTest(BaseModel):
+    device: str = Field(default='', max_length=128)
+    duration: int = Field(default=3, ge=1, le=5, strict=True)
+
+
+class AudioTxTest(BaseModel):
+    device: str = Field(default='', max_length=128)
+    frequency: int = Field(default=1000, ge=300, le=3000, strict=True)
+    duration: float = Field(default=1.5, ge=0.5, le=3.0)
 
 
 class DNRSetting(BaseModel):
@@ -180,7 +200,9 @@ def create_app():
                      else settings_path.with_name('transmit.json') if settings_path else None)
     station_path = settings_path.with_name('station.json') if settings_path else None
     output_path = settings_path.with_name('usb-output.json') if settings_path else None
+    audio_devices_path = settings_path.with_name('audio-devices.json') if settings_path else None
     output_lock = asyncio.Lock()
+    audio_test_lock = asyncio.Lock()
     auth_path = Path(os.getenv('AUTH_CONFIG_FILE', str(storage_dir / 'auth.json')))
     auth = AuthStore(auth_path)
     controller.receiver_policy = auth.receiver_policy
@@ -249,7 +271,19 @@ def create_app():
                         sdr_driver=sdr_driver, sdr_args=sdr_args)
         app.state.hub, app.state.engine = hub, engine
         engine.ft8 = ft8
-        app.state.tx_audio = TxAudio(controller, engine.cat, os.getenv('RIG_TX_AUDIO_DEVICE', '').strip())
+        rx_device_initial = os.getenv('RIG_AUDIO_DEVICE', '').strip()
+        tx_device_initial = os.getenv('RIG_TX_AUDIO_DEVICE', '').strip()
+        if audio_devices_path and audio_devices_path.exists():
+            try:
+                saved_audio = json.loads(audio_devices_path.read_text())
+                if isinstance(saved_audio, dict):
+                    if 'rx_device' in saved_audio:
+                        rx_device_initial = validate_alsa_device(saved_audio.get('rx_device', ''))
+                    if 'tx_device' in saved_audio:
+                        tx_device_initial = validate_alsa_device(saved_audio.get('tx_device', ''))
+            except (ValueError, TypeError, OSError):
+                logging.getLogger(__name__).warning('忽略无效的电台声卡配置文件，回退到环境变量默认值')
+        app.state.tx_audio = TxAudio(controller, engine.cat, tx_device_initial)
         engine.cat.tx_audio_ready = app.state.tx_audio.ready
         if output_path and output_path.exists():
             try:
@@ -258,7 +292,7 @@ def create_app():
             except (ValueError, TypeError, OSError):
                 logging.getLogger(__name__).warning('恢复 USB 输出音量失败，保留声卡当前设置')
         engine.start()
-        rig_audio = RigAudioCapture(controller, hub, os.getenv('RIG_AUDIO_DEVICE', '').strip())
+        rig_audio = RigAudioCapture(controller, hub, rx_device_initial)
         app.state.rig_audio = rig_audio
         rig_audio.start()
         async def expire_leases():
@@ -498,6 +532,99 @@ def create_app():
             'station_mode': state['station_mode'],
             'station_configurable': station_path is not None,
         }
+
+    @app.get('/api/audio/devices')
+    async def get_audio_devices():
+        devices = await asyncio.to_thread(list_audio_devices)
+        rig_audio = getattr(app.state, 'rig_audio', None)
+        tx_audio_svc = getattr(app.state, 'tx_audio', None)
+        return {
+            'rx_device': rig_audio.device if rig_audio else os.getenv('RIG_AUDIO_DEVICE', '').strip(),
+            'tx_device': tx_audio_svc.device if tx_audio_svc else os.getenv('RIG_TX_AUDIO_DEVICE', '').strip(),
+            'capture': devices['capture'],
+            'playback': devices['playback'],
+            'rx_status': rig_audio.status if rig_audio else {'online': False, 'error': ''},
+            'configurable': audio_devices_path is not None or bool(rig_audio or tx_audio_svc),
+            'demo': controller.demo,
+        }
+
+    @app.post('/api/audio/devices')
+    async def set_audio_devices(body: AudioDeviceSelection):
+        try:
+            rx_device = validate_alsa_device(body.rx_device)
+            tx_device = validate_alsa_device(body.tx_device)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        async with output_lock:
+            rig_audio = getattr(app.state, 'rig_audio', None)
+            tx_audio_svc = getattr(app.state, 'tx_audio', None)
+            current_tx = tx_audio_svc.device if tx_audio_svc else ''
+            if tx_device != current_tx:
+                if controller.rig.tx is True or (tx_audio_svc and tx_audio_svc.sessions):
+                    raise HTTPException(409, '正在发射或存在活跃发射音频链路，请先停止后再切换发射声卡')
+            if audio_devices_path is not None:
+                try:
+                    audio_devices_path.parent.mkdir(parents=True, exist_ok=True)
+                    temporary = audio_devices_path.with_suffix('.tmp')
+                    temporary.write_text(json.dumps({'rx_device': rx_device, 'tx_device': tx_device}))
+                    temporary.replace(audio_devices_path)
+                except OSError as error:
+                    raise HTTPException(503, f'声卡配置保存失败：{error}') from error
+            if rig_audio:
+                rig_audio.set_device(rx_device)
+            if tx_audio_svc:
+                try:
+                    tx_audio_svc.set_device(tx_device)
+                except ValueError as error:
+                    raise HTTPException(409, str(error)) from error
+        return await get_audio_devices()
+
+    @app.post('/api/audio/test/rx')
+    async def test_rx_audio(body: AudioRxTest):
+        rig_audio = getattr(app.state, 'rig_audio', None)
+        target = body.device.strip() or (rig_audio.device if rig_audio else '')
+        try:
+            if not controller.demo:
+                target = validate_alsa_device(target)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        async with audio_test_lock:
+            if rig_audio and not controller.demo:
+                await asyncio.to_thread(rig_audio.pause_for_test)
+            try:
+                wav_bytes, level = await capture_audio_sample(target, duration=body.duration, demo=controller.demo)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from error
+            finally:
+                if rig_audio and not controller.demo:
+                    rig_audio.resume_after_test()
+        return Response(
+            wav_bytes,
+            media_type='audio/wav',
+            headers={
+                'Cache-Control': 'no-store',
+                'X-Audio-Rms-Dbfs': str(level['rms_dbfs']),
+                'X-Audio-Peak-Dbfs': str(level['peak_dbfs']),
+                'X-Audio-Clipping': '1' if level['clipping'] else '0',
+            },
+        )
+
+    @app.post('/api/audio/test/tx')
+    async def test_tx_audio(body: AudioTxTest):
+        tx_audio_svc = getattr(app.state, 'tx_audio', None)
+        if controller.rig.tx is True or (tx_audio_svc and tx_audio_svc.sessions):
+            raise HTTPException(409, '当前正在发射或发射音频链路占用，禁止播放声卡测试音')
+        target = body.device.strip() or (tx_audio_svc.device if tx_audio_svc else '')
+        try:
+            if not controller.demo:
+                target = validate_alsa_device(target)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        async with audio_test_lock:
+            try:
+                return await play_test_tone(target, frequency=body.frequency, duration=body.duration, demo=controller.demo)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from error
 
     @app.get('/api/audio/output/settings')
     async def get_output_settings():
@@ -740,6 +867,17 @@ def create_app():
     def get_ft8_log():
         return {'records': ft8.log()}
 
+    @app.get('/api/ft8/log.adi')
+    def export_ft8_adif():
+        return Response(
+            ft8.export_adif(),
+            media_type='text/plain; charset=utf-8',
+            headers={
+                'Content-Disposition': 'attachment; filename="ft8-qso-log.adi"',
+                'Cache-Control': 'no-store',
+            },
+        )
+
     @app.post('/api/ft8/encode')
     def encode_ft8(body: dict, request: Request):
         who = require_receiver(request)
@@ -828,7 +966,7 @@ def create_app():
         state = controller.snapshot()
         result.update(active='remote' if state['local_display_suppressed'] else 'local',
                       online=state['rig']['online'], tx=state['rig']['tx'], demo=state['demo'],
-                      actual=dict(dimmer=state['rig']['dimmer']))
+                      actual=dict(dimmer=state['rig']['dimmer'], mic_select=state['rig']['mic_select']))
         return result
 
     @app.post('/api/rig/profiles')
@@ -845,7 +983,7 @@ def create_app():
     @app.post('/api/rig/profiles/apply')
     def apply_rig_profiles(body: RigPreferenceApply):
         if body.profile == 'local' and any(value is None for value in controller.rig_profiles.snapshot()['profiles']['local'].values()):
-            raise HTTPException(409, '本地操作配置尚未完整记忆，请先填写并保存本地背光')
+            raise HTTPException(409, '本地操作配置尚未完整记忆，请先填写并保存本地操作配置')
         state = controller.snapshot()
         if state['demo'] or not state['rig']['online'] or state['rig']['tx'] is not False:
             raise HTTPException(409, '请在电台在线并确认接收时切换操作配置')

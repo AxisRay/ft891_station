@@ -3,11 +3,12 @@ import { computed, reactive, ref, watch } from 'vue';
 import SettingsCard from '../ui/SettingsCard.vue';
 import UiButton from '../ui/UiButton.vue';
 import UiInput from '../ui/UiInput.vue';
+import UiSelect from '../ui/UiSelect.vue';
 import UiStatus from '../ui/UiStatus.vue';
 import { useResource } from '../../composables/useResource';
 import { useAction } from '../../composables/useAction';
 import { request } from '../../lib/api';
-import type { BacklightField, RigProfiles } from '../../types/settings';
+import type { BacklightField, MicSelectField, MicSource, RigProfiles } from '../../types/settings';
 const props = defineProps<{ active: boolean }>();
 const action = useAction();
 const resource = useResource<RigProfiles>(
@@ -17,20 +18,56 @@ const resource = useResource<RigProfiles>(
 );
 const dirty = ref(false);
 const names = ['local', 'remote'] as const;
-const fields: { key: BacklightField; label: string }[] = [
+const backlightFields: { key: BacklightField; label: string }[] = [
   { key: 'key_backlight', label: '按键背光' },
   { key: 'lcd_backlight', label: '屏幕背光' },
   { key: 'tx_backlight', label: 'TX / BUSY 指示灯' },
 ];
+const micFields: { key: MicSelectField; label: string; menu: string }[] = [
+  { key: 'ssb_mic_select', label: 'SSB 语音输入', menu: '11-05 · MIC / REAR' },
+  { key: 'am_mic_select', label: 'AM 语音输入', menu: '06-05 · MIC / REAR' },
+  { key: 'fm_mic_select', label: 'FM 语音输入', menu: '09-01 · MIC / REAR' },
+];
+const micSourceOptions = [
+  { value: 'mic', label: '手咪 (MIC)' },
+  { value: 'rear', label: '后面板 (REAR)' },
+] as const;
+const localMicOptions = [{ value: '', label: '首次记忆' }, ...micSourceOptions] as const;
 const form = reactive({
-  local: { key_backlight: '', lcd_backlight: '', tx_backlight: '' },
-  remote: { key_backlight: '', lcd_backlight: '', tx_backlight: '' },
+  local: {
+    key_backlight: '',
+    lcd_backlight: '',
+    tx_backlight: '',
+    ssb_mic_select: '',
+    am_mic_select: '',
+    fm_mic_select: '',
+  },
+  remote: {
+    key_backlight: '',
+    lcd_backlight: '',
+    tx_backlight: '',
+    ssb_mic_select: 'rear',
+    am_mic_select: 'rear',
+    fm_mic_select: 'rear',
+  },
 });
 watch(resource.data, (data) => {
   if (data && !dirty.value)
-    for (const name of names)
-      for (const { key } of fields) form[name][key] = String(data.profiles[name][key] ?? '');
+    for (const name of names) {
+      for (const { key } of backlightFields)
+        form[name][key] = String(data.profiles[name][key] ?? '');
+      for (const { key } of micFields) form[name][key] = String(data.profiles[name][key] ?? '');
+    }
 });
+function markDirty() {
+  dirty.value = true;
+  action.message.value = '';
+}
+function formatMicSource(value?: MicSource | null) {
+  if (value === 'mic') return '手咪 (MIC)';
+  if (value === 'rear') return '后面板 (REAR)';
+  return '—';
+}
 const canApply = computed(() => {
   const data = resource.data.value;
   return !!data && !dirty.value && data.online && data.tx === false && !data.demo;
@@ -52,9 +89,17 @@ async function save() {
   const body = Object.fromEntries(
     names.map((name) => [
       name,
-      Object.fromEntries(
-        fields.map(({ key }) => [key, form[name][key] === '' ? null : Number(form[name][key])]),
-      ),
+      {
+        ...Object.fromEntries(
+          backlightFields.map(({ key }) => [
+            key,
+            form[name][key] === '' ? null : Number(form[name][key]),
+          ]),
+        ),
+        ...Object.fromEntries(
+          micFields.map(({ key }) => [key, form[name][key] === '' ? null : form[name][key]]),
+        ),
+      },
     ]),
   );
   await action.run(async () => {
@@ -77,16 +122,9 @@ async function apply(profile: 'local' | 'remote') {
 <template>
   <SettingsCard
     title="电台操作配置"
-    hint="远程开机应用远程配置；本地开机或触摸本地屏幕时恢复本地配置。电台音量由物理旋钮控制。首次切换远程前自动记忆未填写的本地值；已有本地设置不会被覆盖。"
+    hint="远程开机应用远程配置；本地开机或触摸本地屏幕时恢复本地配置，涵盖背光亮度与 SSB/AM/FM 发射语音输入源（手咪 / 后面板）。电台音量由物理旋钮控制。首次切换远程前自动记忆未填写的本地值；已有本地设置不会被覆盖。"
   >
-    <form
-      id="rigProfilesForm"
-      @submit.prevent="save"
-      @input="
-        dirty = true;
-        action.message.value = '';
-      "
-    >
+    <form id="rigProfilesForm" @submit.prevent="save" @input="markDirty" @change="markDirty">
       <div class="profile-table-scroll">
         <table class="profile-table">
           <thead>
@@ -98,7 +136,7 @@ async function apply(profile: 'local' | 'remote') {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(field, index) in fields" :key="field.key">
+            <tr v-for="(field, index) in backlightFields" :key="field.key">
               <th scope="row">
                 {{ field.label }}
                 <small>1–15</small>
@@ -121,6 +159,29 @@ async function apply(profile: 'local' | 'remote') {
                 {{
                   resource.data.value?.online
                     ? (resource.data.value.actual.dimmer?.[index + 1] ?? '—')
+                    : '离线'
+                }}
+              </td>
+            </tr>
+            <tr v-for="field in micFields" :key="field.key">
+              <th scope="row">
+                {{ field.label }}
+                <small>{{ field.menu }}</small>
+              </th>
+              <td v-for="name in names" :key="name">
+                <UiSelect
+                  :id="`${name}Profile_${field.key}`"
+                  v-model="form[name][field.key]"
+                  :aria-label="`${name === 'local' ? '本地' : '远程'}${field.label}`"
+                  :options="name === 'local' ? localMicOptions : micSourceOptions"
+                  :required="name === 'remote'"
+                  :disabled="action.busy.value || !resource.data.value"
+                />
+              </td>
+              <td :id="`actualProfile_${field.key}`">
+                {{
+                  resource.data.value?.online
+                    ? formatMicSource(resource.data.value.actual.mic_select?.[field.key])
                     : '离线'
                 }}
               </td>
@@ -151,7 +212,7 @@ async function apply(profile: 'local' | 'remote') {
       </div>
       <p class="hint profile-note">
         保存后会应用当前选中的方案。手动切换前请先保存修改；亮度仅包含背光和指示灯，不包含 LCD
-        对比度。
+        对比度；远程语音发射前仍会再次确认对应模式输入为 REAR。
       </p>
       <UiStatus id="rigProfileStatus" :error="action.failed.value || Boolean(resource.error.value)">
         {{ status }}

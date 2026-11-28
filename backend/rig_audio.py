@@ -66,13 +66,37 @@ class RigAudioCapture:
         self.reader_factory = reader_factory
         self.status = {'online':False, 'error':'等待远程查看'}
         self.stop = threading.Event()
+        self._lock = threading.Lock()
+        self._reopen = False
+        self._paused = False
+        self._reader_closed = threading.Event()
+        self._reader_closed.set()
         self.thread = threading.Thread(target=self.run, daemon=True, name='rig-audio-fft')
 
     def start(self):
         self.thread.start()
 
+    def set_device(self, device):
+        with self._lock:
+            self.device = str(device or '').strip()
+            self._reopen = True
+
+    def pause_for_test(self, timeout=2.0):
+        with self._lock:
+            self._paused = True
+        self._reader_closed.wait(timeout)
+
+    def resume_after_test(self):
+        with self._lock:
+            self._paused = False
+
     def active(self):
-        if not self.controller.demo and not self.device:
+        with self._lock:
+            device = self.device
+            paused = self._paused
+        if paused:
+            return False
+        if not self.controller.demo and not device:
             return False
         s = self.controller.dsp_snapshot()
         return bool(self.hub.listeners['rig_audio'] or self.hub.listeners.get('rig_pcm')) and s['rig']['online'] and not s['muted']
@@ -89,10 +113,24 @@ class RigAudioCapture:
         pcm_epoch = None
         try:
             while not self.stop.is_set():
+                with self._lock:
+                    reopen = self._reopen
+                    self._reopen = False
+                    current_device = self.device
+                if reopen and reader:
+                    reader.close()
+                    reader = None
+                    self._reader_closed.set()
+                    tail = np.empty(0, dtype=np.int16)
+                    pending = b''
+                    filter_state = np.zeros(len(DECIMATION_FILTER)-1)
+                    phase = 0
+                    next_retry = 0.0
                 if not self.active():
                     if reader:
                         reader.close()
                         reader = None
+                    self._reader_closed.set()
                     tail = np.empty(0, dtype=np.int16)
                     pending = b''
                     filter_state = np.zeros(len(DECIMATION_FILTER)-1)
@@ -112,7 +150,8 @@ class RigAudioCapture:
                         self.stop.wait(.1)
                     else:
                         if reader is None:
-                            reader = self.reader_factory(self.device)
+                            self._reader_closed.clear()
+                            reader = self.reader_factory(current_device)
                         data = reader.read()
                     if not data:
                         self.stop.wait(.01)
@@ -148,6 +187,7 @@ class RigAudioCapture:
                     if reader:
                         reader.close()
                         reader = None
+                    self._reader_closed.set()
                     tail = np.empty(0, dtype=np.int16)
                     pending = b''
                     filter_state = np.zeros(len(DECIMATION_FILTER)-1)
@@ -156,6 +196,7 @@ class RigAudioCapture:
         finally:
             if reader:
                 reader.close()
+            self._reader_closed.set()
 
     def close(self):
         self.stop.set()

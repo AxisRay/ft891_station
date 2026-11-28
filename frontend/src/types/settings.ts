@@ -45,9 +45,22 @@ export interface ReceiverState {
   station_configurable: boolean;
 }
 export type BacklightField = 'key_backlight' | 'lcd_backlight' | 'tx_backlight';
+export type MicSelectField = 'ssb_mic_select' | 'am_mic_select' | 'fm_mic_select';
+export type MicSource = 'mic' | 'rear';
+export interface RigProfileValues {
+  key_backlight: number | null;
+  lcd_backlight: number | null;
+  tx_backlight: number | null;
+  ssb_mic_select: MicSource | null;
+  am_mic_select: MicSource | null;
+  fm_mic_select: MicSource | null;
+}
 export interface RigProfiles {
-  profiles: Record<'local' | 'remote', Record<BacklightField, number | null>>;
-  actual: { dimmer: number[] | null };
+  profiles: Record<'local' | 'remote', RigProfileValues>;
+  actual: {
+    dimmer: number[] | null;
+    mic_select?: Partial<Record<MicSelectField, MicSource>> | null;
+  };
   applied: [string, number] | null;
   active: 'local' | 'remote';
   revision: number;
@@ -60,6 +73,25 @@ export interface OutputSettings {
   device: string;
   configurable: boolean;
   mixer: { muted: boolean; percent: number; db: number } | null;
+}
+export interface AudioDeviceInfo {
+  device: string;
+  card_index: number;
+  card_id: string;
+  card_name: string;
+  device_index: number;
+  device_name: string;
+  usb: boolean;
+  label: string;
+}
+export interface AudioDevicesState {
+  rx_device: string;
+  tx_device: string;
+  capture: AudioDeviceInfo[];
+  playback: AudioDeviceInfo[];
+  rx_status?: { online: boolean; error?: string };
+  configurable: boolean;
+  demo: boolean;
 }
 export interface Ft8Profile {
   callsign: string;

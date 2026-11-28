@@ -64,8 +64,10 @@ for (const width of [390, 1280, 1920]) {
     expect(geometry.content).toBeGreaterThan(geometry.client);
     expect(geometry.left).toBeGreaterThan(0);
     expect(geometry.page).toBeLessThanOrEqual(geometry.viewport + 1);
-    if (width === 1920)
-      expect((await page.locator('main').boundingBox())!.width).toBeGreaterThan(1400);
     await expect(cells.last()).toBeVisible();
+    const ft8Width = (await page.locator('main').boundingBox())!.width;
+    await page.locator('[data-settings-group="compare"]').click();
+    const otherWidth = (await page.locator('main').boundingBox())!.width;
+    expect(ft8Width).toBeCloseTo(otherWidth, 1);
   });
 }

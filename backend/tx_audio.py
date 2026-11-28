@@ -67,24 +67,37 @@ class TxAudio:
         return bool(self.permitted(who) and session and session['ready']
                     and session['player'] and session['player'].returncode is None)
 
+    def set_device(self, device):
+        if self.sessions:
+            raise ValueError('当前存在活跃发射音频链路，请先停止后再切换发射声卡')
+        self.device = str(device or '').strip()
+
+    async def _mixer_control(self, card):
+        for control in ('Speaker', 'PCM', 'Headphone', 'Master'):
+            process = None
+            try:
+                process = await asyncio.create_subprocess_exec('amixer', '-c', card, 'sget', control,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                output, _ = await asyncio.wait_for(process.communicate(), 1)
+                values = re.findall(r'\[(\d+)%\]\s+\[(-?[\d.]+)dB\]\s+\[(on|off)\]', output.decode(errors='replace'))
+                if values:
+                    return control, {
+                        'percent': min(int(v[0]) for v in values),
+                        'db': min(float(v[1]) for v in values),
+                        'muted': any(v[2] == 'off' for v in values),
+                    }
+            except (OSError, asyncio.TimeoutError):
+                pass
+            finally:
+                if process and process.returncode is None:
+                    process.kill(); await process.wait()
+        return None, None
+
     async def mixer_status(self):
         card = re.search(r'CARD=([A-Za-z0-9_-]+)', self.device)
         if not card:return None
-        process = None
-        try:
-            process = await asyncio.create_subprocess_exec('amixer', '-c', card[1], 'sget', 'Speaker',
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-            output, _ = await asyncio.wait_for(process.communicate(), 1)
-            values = re.findall(r'\[(\d+)%\]\s+\[(-?[\d.]+)dB\]\s+\[(on|off)\]', output.decode(errors='replace'))
-            if values:
-                return {'percent': min(int(v[0]) for v in values),
-                        'db': min(float(v[1]) for v in values), 'muted': any(v[2]=='off' for v in values)}
-        except (OSError, asyncio.TimeoutError):
-            pass
-        finally:
-            if process and process.returncode is None:
-                process.kill();await process.wait()
-        return None
+        _, status = await self._mixer_control(card[1])
+        return status
 
     async def set_mixer_volume(self, percent, muted=None):
         card = re.search(r'CARD=([A-Za-z0-9_-]+)', self.device)
@@ -92,8 +105,10 @@ class TxAudio:
             raise ValueError('只允许调整已配置的外置 USB 声卡')
         if not isinstance(percent, int) or isinstance(percent, bool) or not 0 <= percent <= 100:
             raise ValueError('输出音量必须为 0–100%')
+        control, _ = await self._mixer_control(card[1])
+        control = control or 'Speaker'
         mute = percent == 0 if muted is None else muted
-        process = await asyncio.create_subprocess_exec('amixer', '-c', card[1], 'sset', 'Speaker',
+        process = await asyncio.create_subprocess_exec('amixer', '-c', card[1], 'sset', control,
             f'{percent}%', 'mute' if mute else 'unmute',
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
         try:
